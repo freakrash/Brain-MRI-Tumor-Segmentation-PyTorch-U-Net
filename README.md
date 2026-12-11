@@ -38,6 +38,15 @@ This needs a checkpoint from a completed training run and writes `figures/predic
 python -m src.visualize --data-root /path/to/Task01_BrainTumour --checkpoint checkpoints/best.pt
 ```
 
+## Tests
+
+```bash
+pip install pytest
+pytest
+```
+
+The tests check the Dice metric and the Dice + BCE loss against hand-computed values on small synthetic masks. They need no dataset.
+
 ## Structure
 
 ```
@@ -47,6 +56,8 @@ src/
   losses.py     # Dice+BCE loss, Dice metric
   train.py      # AMP training loop, checkpointing
   visualize.py  # Prediction overlay figures
+tests/
+  test_losses.py  # Known-value tests for the Dice metric and loss
 ```
 
 ## Notes
