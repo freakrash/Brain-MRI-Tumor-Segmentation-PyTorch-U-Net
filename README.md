@@ -1,8 +1,8 @@
 # Brain MRI Tumor Segmentation — PyTorch U-Net
 
-Whole-tumor segmentation on multi-modal brain MRI (FLAIR, T1, T1ce, T2) using a 2D U-Net, trained on the [Medical Segmentation Decathlon](http://medicaldecathlon.com) Task01_BrainTumour dataset (BraTS-derived, 484 labeled cases).
+Whole-tumor segmentation on multi-modal brain MRI (FLAIR, T1, T1ce, T2) using a 2D U-Net, written for the [Medical Segmentation Decathlon](http://medicaldecathlon.com) Task01_BrainTumour dataset (BraTS-derived, 484 labeled cases).
 
-![predictions](figures/predictions.png)
+**Status: not yet trained; results pending.** This repository holds the training and evaluation code only. No completed training run is recorded here yet, so there are no metrics, checkpoints or prediction figures to show.
 
 ## Highlights
 
@@ -14,11 +14,8 @@ Whole-tumor segmentation on multi-modal brain MRI (FLAIR, T1, T1ce, T2) using a 
 
 ## Results
 
-| Metric | Validation |
-|---|---|
-| Dice (whole tumor) | _fill in after training_ |
-
-Typical published 2D U-Net baselines on this task reach ~0.85–0.90 whole-tumor Dice.
+Pending. No validation Dice is reported because no completed training run exists yet.
+The validation Dice and a figure of predictions will be added here once a real training run exists.
 
 ## Setup
 
@@ -34,6 +31,8 @@ python -m src.train --data-root /path/to/Task01_BrainTumour --epochs 50
 ```
 
 ## Generate prediction figures
+
+This needs a checkpoint from a completed training run and writes `figures/predictions.png`.
 
 ```bash
 python -m src.visualize --data-root /path/to/Task01_BrainTumour --checkpoint checkpoints/best.pt
