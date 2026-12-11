@@ -1,0 +1,25 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Dataset: Medical Segmentation Decathlon Task01_BrainTumour is downloaded
+# separately and must never be committed
+Task01_BrainTumour/
+data/
+*.nii
+*.nii.gz
+
+# Training outputs (src/train.py writes checkpoints/best.pt)
+checkpoints/
+*.pt
+*.pth
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
