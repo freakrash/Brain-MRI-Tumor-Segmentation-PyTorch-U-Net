@@ -72,6 +72,8 @@ def test_dataset_indexes_only_tumour_slices(data_root):
     assert len(train) == 4 * len(TUMOUR_SLICES)
     assert len(val) == 1 * len(TUMOUR_SLICES)
     assert {slice_idx for _, slice_idx in train.index} == set(TUMOUR_SLICES)
+    # The validation split is filtered the same way: tumour-free slices are not scored.
+    assert {slice_idx for _, slice_idx in val.index} == set(TUMOUR_SLICES)
 
 
 def test_batch_has_expected_shape_and_binary_target(data_root):

@@ -61,6 +61,23 @@ def test_hard_dice_thresholds_probabilities_at_one_half():
     assert hard_dice(weak_logits, TARGET, thresh=0.9) == pytest.approx(0.0, abs=TOL)
 
 
+def test_hard_dice_pools_the_pixels_of_a_batch():
+    """The evaluation Dice is one Dice over the whole batch, not a per-sample mean.
+
+    Sample A: target 4 px, prediction identical      -> overlap 4, Dice 1.
+    Sample B: target 12 px, prediction 4 px disjoint -> overlap 0, Dice 0.
+    Pooled:   2*4 / ((4 + 4) + (4 + 12)) = 8/24 = 1/3; the per-sample mean is 1/2.
+    """
+    target_b = mask(slice(0, 3), slice(0, 4))
+    pred_b = mask(slice(3, 4), slice(0, 4))
+    target = torch.cat([TARGET, target_b])
+    logits = torch.cat([confident_logits(PRED_PERFECT), confident_logits(pred_b)])
+
+    assert hard_dice(logits, target) == pytest.approx(1 / 3, abs=TOL)
+    assert hard_dice(logits[:1], target[:1]) == pytest.approx(1.0, abs=TOL)
+    assert hard_dice(logits[1:], target[1:]) == pytest.approx(0.0, abs=TOL)
+
+
 def test_soft_dice_is_averaged_per_sample():
     # The metric is the mean of per-sample Dice, not Dice over pooled pixels.
     # The two samples have different mask sizes so the definitions disagree.
