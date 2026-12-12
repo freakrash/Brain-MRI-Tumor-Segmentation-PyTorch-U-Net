@@ -25,6 +25,22 @@ def zscore(x: np.ndarray) -> np.ndarray:
     return x
 
 
+def split_cases(data_root, split: str, val_fraction: float) -> list:
+    """Return the `dataset.json` training entries that belong to `split`.
+
+    Cases are sorted by image path; the first `val_fraction` of them are the
+    validation cases and the rest are the training cases. The split is fixed,
+    not random, so every script that calls this sees the same cases.
+    """
+    if split not in ("train", "val"):
+        raise ValueError(f"split must be 'train' or 'val', got {split!r}")
+    with open(Path(data_root) / "dataset.json") as f:
+        meta = json.load(f)
+    cases = sorted(meta["training"], key=lambda c: c["image"])
+    n_val = int(len(cases) * val_fraction)
+    return cases[n_val:] if split == "train" else cases[:n_val]
+
+
 class BrainTumourSlices(Dataset):
     """Axial-slice dataset. Binary target = whole tumor (any label > 0)."""
 
@@ -32,11 +48,7 @@ class BrainTumourSlices(Dataset):
                  min_tumor_pixels: int = 10, transform=None):
         self.root = Path(data_root)
         self.transform = transform
-        with open(self.root / "dataset.json") as f:
-            meta = json.load(f)
-        cases = sorted(meta["training"], key=lambda c: c["image"])
-        n_val = int(len(cases) * val_fraction)
-        self.cases = cases[n_val:] if split == "train" else cases[:n_val]
+        self.cases = split_cases(self.root, split, val_fraction)
 
         # Index slices with sufficient tumor so training isn't dominated by empty slices
         self.index = []  # (case_idx, slice_idx)

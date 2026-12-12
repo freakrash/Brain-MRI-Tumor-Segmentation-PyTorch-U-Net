@@ -25,7 +25,7 @@ When a number is reported, it will be the "val Dice" printed by `src/train.py` u
 - **Pooled per batch, not per case.** `hard_dice` thresholds the sigmoid output at 0.5 and computes one Dice over all pixels of a batch of 2D slices. The epoch value is the unweighted mean over batches, so a smaller last batch counts as much as a full one. It is not a 3D Dice per patient averaged over patients.
 - **No held-out test set.** The validation cases are the first 20% of the Decathlon training cases in sorted file order (a fixed split, not a random one). The same cases select the best checkpoint, so the best validation Dice is an optimistic estimate.
 
-A per-case Dice over all slices of each validation volume is not implemented yet.
+`src/evaluate.py` computes the stricter number: it predicts every axial slice of each validation case, tumour-free slices included, computes one 3D Dice per case and reports the mean, SD and median over cases. It has been checked on synthetic volumes only (see Tests); it has not been run on a trained model, so no per-case Dice is reported here. It uses the same validation cases that select the checkpoint, so it is still not a held-out test result.
 
 ## Setup
 
@@ -38,6 +38,14 @@ pip install -r requirements.txt
 
 ```bash
 python -m src.train --data-root /path/to/Task01_BrainTumour --epochs 50
+```
+
+## Evaluate per case
+
+This needs a checkpoint from a completed training run. It prints one 3D Dice per validation case and their mean, SD and median.
+
+```bash
+python -m src.evaluate --data-root /path/to/Task01_BrainTumour --checkpoint checkpoints/best.pt
 ```
 
 ## Generate prediction figures
@@ -60,6 +68,7 @@ pytest
 The same tests run on every push through GitHub Actions (`.github/workflows/tests.yml`, Python 3.11, CPU only). The tests need no dataset:
 
 - `test_losses.py` checks the Dice metric and the Dice + BCE loss against hand-computed values on small synthetic masks, including that the evaluation Dice pools the pixels of a batch.
+- `test_evaluate.py` checks the per-case 3D Dice against hand-computed values, using small synthetic volumes and stub models with a known output (all foreground, all background, exact tumour). It confirms that tumour-free slices are scored and that slices are reassembled in order.
 - `test_train_step.py` is a smoke test. It writes a few tiny random NIfTI volumes to a temporary folder, loads them through the dataset class and runs the training step used by `src/train.py` on the CPU. It shows that data loading, model, loss and optimiser run together; it is not evidence of segmentation quality.
 
 ## Structure
@@ -70,9 +79,11 @@ src/
   dataset.py    # NIfTI loading, normalization, tumor-slice indexing
   losses.py     # Dice+BCE loss, Dice metric
   train.py      # AMP training loop, checkpointing
+  evaluate.py   # Per-case 3D Dice over all slices of each validation case
   visualize.py  # Prediction overlay figures
 tests/
   test_losses.py  # Known-value tests for the Dice metric and loss
+  test_evaluate.py  # Known-value tests for the per-case 3D Dice
   test_train_step.py  # Smoke test: one training step on a tiny random volume
 ```
 
