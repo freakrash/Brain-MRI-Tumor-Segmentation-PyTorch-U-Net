@@ -15,6 +15,23 @@ from .losses import DiceBCELoss, hard_dice
 from .model import UNet
 
 
+def train_step(model, x, y, criterion, opt, scaler, device: str) -> float:
+    """Run one optimisation step on one batch and return the batch loss.
+
+    Mixed precision is used only on CUDA; on CPU the autocast context and the
+    gradient scaler are disabled and the step is a plain backward + update.
+    """
+    use_amp = device == "cuda"
+    x, y = x.to(device), y.to(device)
+    opt.zero_grad()
+    with torch.autocast(device_type=device, enabled=use_amp):
+        loss = criterion(model(x), y)
+    scaler.scale(loss).backward()
+    scaler.step(opt)
+    scaler.update()
+    return loss.item()
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-root", required=True)
@@ -44,14 +61,8 @@ def main():
         model.train()
         train_loss = 0.0
         for x, y in train_dl:
-            x, y = x.to(device), y.to(device)
-            opt.zero_grad()
-            with torch.autocast(device_type=device, enabled=(device == "cuda")):
-                loss = criterion(model(x), y)
-            scaler.scale(loss).backward()
-            scaler.step(opt)
-            scaler.update()
-            train_loss += loss.item() * x.size(0)
+            loss = train_step(model, x, y, criterion, opt, scaler, device)
+            train_loss += loss * x.size(0)
         sched.step()
 
         model.eval()

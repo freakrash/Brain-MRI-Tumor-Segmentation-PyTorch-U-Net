@@ -45,7 +45,10 @@ pip install pytest
 pytest
 ```
 
-The tests check the Dice metric and the Dice + BCE loss against hand-computed values on small synthetic masks. They need no dataset.
+The tests need no dataset:
+
+- `test_losses.py` checks the Dice metric and the Dice + BCE loss against hand-computed values on small synthetic masks.
+- `test_train_step.py` is a smoke test. It writes a few tiny random NIfTI volumes to a temporary folder, loads them through the dataset class and runs the training step used by `src/train.py` on the CPU. It shows that data loading, model, loss and optimiser run together; it is not evidence of segmentation quality.
 
 ## Structure
 
@@ -58,6 +61,7 @@ src/
   visualize.py  # Prediction overlay figures
 tests/
   test_losses.py  # Known-value tests for the Dice metric and loss
+  test_train_step.py  # Smoke test: one training step on a tiny random volume
 ```
 
 ## Notes
