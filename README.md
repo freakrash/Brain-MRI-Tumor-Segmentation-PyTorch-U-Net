@@ -45,8 +45,11 @@ python -m src.train --data-root /path/to/Task01_BrainTumour --epochs 50
 This needs a checkpoint from a completed training run. It prints one 3D Dice per validation case and their mean, SD and median.
 
 ```bash
-python -m src.evaluate --data-root /path/to/Task01_BrainTumour --checkpoint checkpoints/best.pt
+python -m src.evaluate --data-root /path/to/Task01_BrainTumour --checkpoint checkpoints/best.pt \
+    --out results/val_dice.json
 ```
+
+`--out` is optional. It saves a JSON record of the run: the unrounded Dice of every case, the mean, SD and median, and the settings that produced them (checkpoint file name and SHA-256, split, validation fraction, threshold, time of the run). An existing file is never overwritten, so a saved record cannot be replaced by a later run by accident.
 
 ## Generate prediction figures
 
@@ -68,7 +71,7 @@ pytest
 The same tests run on every push through GitHub Actions (`.github/workflows/tests.yml`, Python 3.11, CPU only). The tests need no dataset:
 
 - `test_losses.py` checks the Dice metric and the Dice + BCE loss against hand-computed values on small synthetic masks, including that the evaluation Dice pools the pixels of a batch.
-- `test_evaluate.py` checks the per-case 3D Dice against hand-computed values, using small synthetic volumes and stub models with a known output (all foreground, all background, exact tumour). It confirms that tumour-free slices are scored and that slices are reassembled in order.
+- `test_evaluate.py` checks the per-case 3D Dice against hand-computed values, using small synthetic volumes and stub models with a known output (all foreground, all background, exact tumour). It confirms that tumour-free slices are scored and that slices are reassembled in order, and that the record saved by `--out` holds the same values and settings as the run.
 - `test_train_step.py` is a smoke test. It writes a few tiny random NIfTI volumes to a temporary folder, loads them through the dataset class and runs the training step used by `src/train.py` on the CPU. It shows that data loading, model, loss and optimiser run together; it is not evidence of segmentation quality.
 
 ## Structure
@@ -79,7 +82,7 @@ src/
   dataset.py    # NIfTI loading, normalization, tumor-slice indexing
   losses.py     # Dice+BCE loss, Dice metric
   train.py      # AMP training loop, checkpointing
-  evaluate.py   # Per-case 3D Dice over all slices of each validation case
+  evaluate.py   # Per-case 3D Dice over all slices of each validation case, optional JSON record
   visualize.py  # Prediction overlay figures
 tests/
   test_losses.py  # Known-value tests for the Dice metric and loss

@@ -5,6 +5,7 @@ Volumes are small synthetic NIfTI files written to a temporary folder. The
 hand; no trained network and no MRI data are involved.
 """
 
+import hashlib
 import json
 
 import nibabel as nib
@@ -13,7 +14,8 @@ import pytest
 import torch
 
 from src.dataset import BrainTumourSlices, split_cases
-from src.evaluate import dice_3d, evaluate_cases, main, predict_volume
+from src.evaluate import (build_record, dice_3d, evaluate_cases, main, predict_volume,
+                          summarise, write_record)
 from src.model import UNet
 
 # The U-Net pools four times and uses instance norm, so 32x32 is the smallest
@@ -184,3 +186,95 @@ def test_command_line_runs_with_a_saved_checkpoint(data_root, tmp_path, capsys):
     assert len(results) == 2
     assert all(0.0 <= d <= 1.0 for _, d in results)
     assert "Per-case 3D Dice (val, n=2)" in capsys.readouterr().out
+
+
+# --- saved record (--out) ----------------------------------------------------
+
+def test_summarise_known_values():
+    """1, 0.5 and 0: mean 0.5, median 0.5, sample SD sqrt((0.25 + 0 + 0.25) / 2) = 0.5."""
+    assert summarise([1.0, 0.5, 0.0]) == pytest.approx({"mean": 0.5, "sd": 0.5, "median": 0.5}, abs=TOL)
+
+
+def test_summarise_gives_no_sd_for_a_single_case():
+    assert summarise([0.25]) == {"mean": 0.25, "sd": None, "median": 0.25}
+
+
+def test_summarise_refuses_an_empty_list():
+    with pytest.raises(ValueError, match="no Dice values"):
+        summarise([])
+
+
+def test_record_holds_the_per_case_values_and_the_settings(data_root, tmp_path):
+    """All-foreground stub model, so the saved values are the hand-computed
+    64/4128 and 128/4160, unrounded."""
+    checkpoint = tmp_path / "ckpt" / "stub.pt"
+    checkpoint.parent.mkdir()
+    checkpoint.write_bytes(b"not a real checkpoint")
+    results = run(ConstantLogit(20.0), data_root)
+
+    record = build_record(results, checkpoint, split="val", val_fraction=VAL_FRACTION, threshold=0.5)
+    out = tmp_path / "new_folder" / "record.json"
+    write_record(record, out)
+    saved = json.loads(out.read_text())
+
+    assert saved == record  # nothing is lost or changed by the JSON round trip
+    assert saved["checkpoint"] == "stub.pt"  # name only, no folder
+    assert saved["checkpoint_sha256"] == hashlib.sha256(b"not a real checkpoint").hexdigest()
+    assert (saved["split"], saved["val_fraction"], saved["threshold"]) == ("val", VAL_FRACTION, 0.5)
+    assert saved["n_cases"] == 2
+    assert [c["image"] for c in saved["cases"]] == ["./imagesTr/case_000.nii.gz", "./imagesTr/case_001.nii.gz"]
+    a, b = 64 / 4128, 128 / 4160
+    assert [c["dice"] for c in saved["cases"]] == pytest.approx([a, b], abs=TOL)
+    assert saved["summary"]["mean"] == pytest.approx((a + b) / 2, abs=TOL)
+    assert saved["summary"]["median"] == pytest.approx((a + b) / 2, abs=TOL)
+    assert saved["summary"]["sd"] == pytest.approx(abs(a - b) / 2 ** 0.5, abs=TOL)
+    assert str(tmp_path) not in out.read_text()  # no machine-specific path in the record
+
+
+def test_write_record_refuses_to_overwrite(tmp_path):
+    out = tmp_path / "record.json"
+    out.write_text("earlier record")
+    with pytest.raises(FileExistsError):
+        write_record({"n_cases": 0}, out)
+    assert out.read_text() == "earlier record"
+
+
+def test_command_line_saves_a_record_matching_what_it_returns(data_root, tmp_path, capsys):
+    torch.manual_seed(0)
+    checkpoint = tmp_path / "random.pt"
+    torch.save(UNet(in_channels=MODALITIES, num_classes=1).state_dict(), checkpoint)
+    out = tmp_path / "val_dice.json"
+
+    results = main(["--data-root", str(data_root), "--checkpoint", str(checkpoint),
+                    "--val-fraction", str(VAL_FRACTION), "--threshold", "0.3", "--out", str(out)])
+    saved = json.loads(out.read_text())
+
+    assert [(c["image"], c["dice"]) for c in saved["cases"]] == results
+    assert saved["checkpoint"] == "random.pt"
+    assert saved["checkpoint_sha256"] == hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    assert (saved["split"], saved["val_fraction"], saved["threshold"]) == ("val", VAL_FRACTION, 0.3)
+    assert f"Saved record to {out}" in capsys.readouterr().out
+
+
+def test_command_line_refuses_an_existing_out_file_before_evaluating(data_root, tmp_path):
+    out = tmp_path / "val_dice.json"
+    out.write_text("earlier record")
+    # The checkpoint does not exist: the refusal must come before it is loaded.
+    with pytest.raises(SystemExit, match="already exists"):
+        main(["--data-root", str(data_root), "--checkpoint", str(tmp_path / "missing.pt"),
+              "--val-fraction", str(VAL_FRACTION), "--out", str(out)])
+    assert out.read_text() == "earlier record"
+
+
+def test_command_line_writes_no_file_without_out(data_root, tmp_path, monkeypatch):
+    torch.manual_seed(0)
+    checkpoint = tmp_path / "random.pt"
+    torch.save(UNet(in_channels=MODALITIES, num_classes=1).state_dict(), checkpoint)
+    workdir = tmp_path / "cwd"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+
+    main(["--data-root", str(data_root), "--checkpoint", str(checkpoint),
+          "--val-fraction", str(VAL_FRACTION)])
+
+    assert list(workdir.iterdir()) == []

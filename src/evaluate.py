@@ -6,11 +6,17 @@ once per case over the whole volume.
 
 Usage:
     python -m src.evaluate --data-root /path/to/Task01_BrainTumour \
-        --checkpoint checkpoints/best.pt
+        --checkpoint checkpoints/best.pt --out results/val_dice.json
+
+With `--out`, the per-case values, their summary and the settings that produced
+them are saved as JSON, so a reported number has a record behind it.
 """
 
 import argparse
+import hashlib
+import json
 import statistics
+from datetime import datetime, timezone
 from pathlib import Path
 
 import nibabel as nib
@@ -80,6 +86,61 @@ def evaluate_cases(model, data_root, split: str, val_fraction: float, device: st
     return results
 
 
+def summarise(dices: list) -> dict:
+    """Mean, sample SD and median of the per-case Dice values.
+
+    The SD of a single case is undefined and is returned as None.
+    """
+    if not dices:
+        raise ValueError("no Dice values to summarise")
+    return {
+        "mean": statistics.mean(dices),
+        "sd": statistics.stdev(dices) if len(dices) > 1 else None,
+        "median": statistics.median(dices),
+    }
+
+
+def sha256_of_file(path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def build_record(results: list, checkpoint, split: str, val_fraction: float,
+                 threshold: float) -> dict:
+    """Everything needed to trace a reported per-case Dice back to its inputs.
+
+    The checkpoint is recorded by file name and SHA-256, so the record does not
+    hold a machine-specific path yet still identifies the exact weights. Dice
+    values are stored unrounded. Batch size is left out because it does not
+    change the result.
+    """
+    dices = [d for _, d in results]
+    return {
+        "metric": "3D Dice per case, whole tumour (label > 0), all axial slices",
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "checkpoint": Path(checkpoint).name,
+        "checkpoint_sha256": sha256_of_file(checkpoint),
+        "split": split,
+        "val_fraction": val_fraction,
+        "threshold": threshold,
+        "n_cases": len(dices),
+        "summary": summarise(dices),
+        "cases": [{"image": name, "dice": dice} for name, dice in results],
+    }
+
+
+def write_record(record: dict, out) -> None:
+    """Write `record` as JSON to `out`, refusing to replace an existing file."""
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "x") as f:  # "x" fails if the file exists
+        json.dump(record, f, indent=2, allow_nan=False)
+        f.write("\n")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--data-root", required=True)
@@ -89,7 +150,14 @@ def main(argv=None):
                    help="must equal the value used for training (default of BrainTumourSlices)")
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--threshold", type=float, default=0.5)
+    p.add_argument("--out", default=None,
+                   help="save the per-case Dice values, their summary and the settings as JSON "
+                        "to this path; an existing file is never overwritten")
     args = p.parse_args(argv)
+
+    # Checked before the evaluation so a long run is not lost at the last step.
+    if args.out is not None and Path(args.out).exists():
+        raise SystemExit(f"--out {args.out} already exists; refusing to overwrite a saved record")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = UNet(in_channels=4, num_classes=1).to(device)
@@ -101,10 +169,14 @@ def main(argv=None):
         raise SystemExit(f"no cases in split {args.split!r}")
     for name, dice in results:
         print(f"{name}\t{dice:.4f}")
-    dices = [d for _, d in results]
-    sd = statistics.stdev(dices) if len(dices) > 1 else float("nan")
-    print(f"Per-case 3D Dice ({args.split}, n={len(dices)}): "
-          f"mean {statistics.mean(dices):.4f}, SD {sd:.4f}, median {statistics.median(dices):.4f}")
+    summary = summarise([d for _, d in results])
+    sd = "undefined (n=1)" if summary["sd"] is None else f"{summary['sd']:.4f}"
+    print(f"Per-case 3D Dice ({args.split}, n={len(results)}): "
+          f"mean {summary['mean']:.4f}, SD {sd}, median {summary['median']:.4f}")
+    if args.out is not None:
+        write_record(build_record(results, args.checkpoint, args.split, args.val_fraction,
+                                  args.threshold), args.out)
+        print(f"Saved record to {args.out}")
     return results
 
 
