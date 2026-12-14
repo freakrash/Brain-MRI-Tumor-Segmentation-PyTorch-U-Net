@@ -6,7 +6,7 @@ Whole-tumor segmentation on multi-modal brain MRI (FLAIR, T1, T1ce, T2) using a 
 
 ## Highlights
 
-- Multi-modal input (4 MRI sequences as channels), per-modality z-score normalization on brain voxels only
+- Multi-modal input (4 MRI sequences as channels). Each 2D slice is z-scored separately per modality, using only that slice's voxels with positive intensity; background stays 0. The statistics are per slice, not per volume, so intensity differences between slices of one scan are removed
 - Combined Dice + BCE loss to handle severe foreground/background class imbalance
 - Mixed-precision training (AMP), cosine LR schedule, tumor-slice sampling to avoid empty-slice domination
 - Instance normalization (standard for medical imaging, robust to small batch sizes)
@@ -71,7 +71,9 @@ pytest
 The same tests run on every push through GitHub Actions (`.github/workflows/tests.yml`, Python 3.11, CPU only). The tests need no dataset:
 
 - `test_losses.py` checks the Dice metric and the Dice + BCE loss against hand-computed values on small synthetic masks, including that the evaluation Dice pools the pixels of a batch.
+- `test_dataset.py` checks the intensity normalisation against hand-computed values and confirms that it is applied per slice, not per volume.
 - `test_evaluate.py` checks the per-case 3D Dice against hand-computed values, using small synthetic volumes and stub models with a known output (all foreground, all background, exact tumour). It confirms that tumour-free slices are scored and that slices are reassembled in order, and that the record saved by `--out` holds the same values and settings as the run.
+- `test_dataset.py` checks the z-score normalization: on each slice the non-zero voxels end with mean 0 and SD 1, background stays 0, an empty slice is returned unchanged, and two slices of one volume are normalized separately.
 - `test_train_step.py` is a smoke test. It writes a few tiny random NIfTI volumes to a temporary folder, loads them through the dataset class and runs the training step used by `src/train.py` on the CPU. It shows that data loading, model, loss and optimiser run together; it is not evidence of segmentation quality.
 
 ## Structure
@@ -86,7 +88,9 @@ src/
   visualize.py  # Prediction overlay figures
 tests/
   test_losses.py  # Known-value tests for the Dice metric and loss
+  test_dataset.py   # Known-value tests for the per-slice z-score normalisation
   test_evaluate.py  # Known-value tests for the per-case 3D Dice
+  test_dataset.py  # Tests for the per-slice z-score normalization
   test_train_step.py  # Smoke test: one training step on a tiny random volume
 ```
 

@@ -1,7 +1,7 @@
 """Dataset for Medical Segmentation Decathlon Task01_BrainTumour (BraTS-style).
 
 Loads 4-modality NIfTI volumes, extracts axial slices containing tumor,
-applies z-score normalization per modality.
+applies z-score normalization per modality, separately on each 2D slice.
 
 Download data: http://medicaldecathlon.com (Task01_BrainTumour)
 """
@@ -16,6 +16,13 @@ from torch.utils.data import Dataset
 
 
 def zscore(x: np.ndarray) -> np.ndarray:
+    """Z-score `x` using the mean and SD of its voxels with positive intensity.
+
+    Voxels that are not positive (background) are set to 0. An array without
+    any positive voxel is returned unchanged. The dataset calls this on one
+    modality of one 2D slice at a time, so the statistics are per slice, not
+    per volume.
+    """
     mask = x > 0
     if mask.sum() == 0:
         return x
