@@ -68,7 +68,7 @@ python -m src.visualize --data-root /path/to/Task01_BrainTumour --checkpoint che
 [![tests](https://github.com/freakrash/Brain-MRI-Tumor-Segmentation-PyTorch-U-Net/actions/workflows/tests.yml/badge.svg)](https://github.com/freakrash/Brain-MRI-Tumor-Segmentation-PyTorch-U-Net/actions/workflows/tests.yml)
 
 ```bash
-pip install pytest
+pip install -r requirements-dev.txt   # requirements.txt plus pytest
 pytest
 ```
 

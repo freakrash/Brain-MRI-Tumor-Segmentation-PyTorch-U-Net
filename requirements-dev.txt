@@ -1,0 +1,3 @@
+# Everything needed to run the tests: the project itself plus pytest.
+-r requirements.txt
+pytest>=8.0
