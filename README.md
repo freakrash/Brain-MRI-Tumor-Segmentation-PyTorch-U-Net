@@ -40,6 +40,8 @@ pip install -r requirements.txt
 python -m src.train --data-root /path/to/Task01_BrainTumour --epochs 50
 ```
 
+Data loading uses 4 worker processes by default; `--num-workers 0` loads in the main process, which is slower but easier to debug. Memory pinning is used only on a CUDA GPU. The checkpoint with the highest validation Dice is saved as `checkpoints/best.pt` (change the folder with `--out`).
+
 ## Evaluate per case
 
 This needs a checkpoint from a completed training run. It prints one 3D Dice per validation case and their mean, SD and median.
@@ -73,7 +75,7 @@ The same tests run on every push through GitHub Actions (`.github/workflows/test
 - `test_losses.py` checks the Dice metric and the Dice + BCE loss against hand-computed values on small synthetic masks, including that the evaluation Dice pools the pixels of a batch and that both Dice functions score empty against empty as 1 and a false positive on an empty target as 0.
 - `test_evaluate.py` checks the per-case 3D Dice against hand-computed values, using small synthetic volumes and stub models with a known output (all foreground, all background, exact tumour). It confirms that tumour-free slices are scored and that slices are reassembled in order, and that the record saved by `--out` holds the same values and settings as the run.
 - `test_dataset.py` checks the z-score normalization: on each slice the non-zero voxels end with mean 0 and SD 1, background stays 0, an empty slice is returned unchanged, and two slices of one volume are normalized separately.
-- `test_train_step.py` is a smoke test. It writes a few tiny random NIfTI volumes to a temporary folder, loads them through the dataset class and runs the training step used by `src/train.py` on the CPU. It shows that data loading, model, loss and optimiser run together; it is not evidence of segmentation quality.
+- `test_train_step.py` is a smoke test. It writes a few tiny random NIfTI volumes to a temporary folder, loads them through the dataset class and runs the training step used by `src/train.py` on the CPU. It also runs the script's `main()` for one epoch (training, validation, logging) and checks that the saved checkpoint loads back into the U-Net, and that `--num-workers` reaches both data loaders. It shows that data loading, model, loss, optimiser and checkpointing run together; it is not evidence of segmentation quality.
 
 ## Structure
 
@@ -89,7 +91,7 @@ tests/
   test_losses.py  # Known-value tests for the Dice metric and loss
   test_evaluate.py  # Known-value tests for the per-case 3D Dice
   test_dataset.py  # Tests for the per-slice z-score normalization
-  test_train_step.py  # Smoke test: one training step on a tiny random volume
+  test_train_step.py  # Smoke test: one training step and one full epoch on tiny random volumes
 ```
 
 ## Notes

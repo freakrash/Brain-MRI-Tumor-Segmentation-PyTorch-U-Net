@@ -32,21 +32,28 @@ def train_step(model, x, y, criterion, opt, scaler, device: str) -> float:
     return loss.item()
 
 
-def main():
+def main(argv=None):
+    """Train and keep the checkpoint with the best validation Dice.
+
+    `argv` defaults to the command line; tests pass a list instead.
+    """
     p = argparse.ArgumentParser()
     p.add_argument("--data-root", required=True)
     p.add_argument("--epochs", type=int, default=50)
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--out", default="checkpoints")
-    args = p.parse_args()
+    p.add_argument("--num-workers", type=int, default=4,
+                   help="DataLoader worker processes (0 loads in the main process)")
+    args = p.parse_args(argv)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     train_ds = BrainTumourSlices(args.data_root, split="train")
     val_ds = BrainTumourSlices(args.data_root, split="val")
     train_dl = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,
-                          num_workers=4, pin_memory=True)
-    val_dl = DataLoader(val_ds, batch_size=args.batch_size, num_workers=4)
+                          num_workers=args.num_workers,
+                          pin_memory=(device == "cuda"))  # pinning only speeds up CUDA copies
+    val_dl = DataLoader(val_ds, batch_size=args.batch_size, num_workers=args.num_workers)
 
     model = UNet(in_channels=4, num_classes=1).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-5)

@@ -112,3 +112,45 @@ def test_repeated_steps_on_one_batch_reduce_the_loss(data_root, training_parts):
     losses = [train_step(model, x, y, criterion, opt, scaler, device="cpu") for _ in range(10)]
 
     assert losses[-1] < losses[0]
+
+
+def run_main(data_root, out, *extra):
+    """Run the training script's main() on the synthetic dataset, one worker-free epoch."""
+    from src.train import main
+
+    torch.manual_seed(SEED)
+    main(["--data-root", str(data_root), "--epochs", "1", "--batch-size", "4",
+          "--num-workers", "0", "--out", str(out), *extra])
+
+
+def test_main_runs_one_epoch_and_saves_a_loadable_checkpoint(data_root, tmp_path, capsys):
+    """The whole epoch loop: training, validation, logging and checkpoint saving."""
+    out = tmp_path / "checkpoints"
+    run_main(data_root, out)
+
+    lines = capsys.readouterr().out.splitlines()
+    epoch_lines = [line for line in lines if line.startswith("epoch ")]
+    assert len(epoch_lines) == 1 and epoch_lines[0].startswith("epoch 001 | loss ")
+    val_dice = float(epoch_lines[0].rsplit("val Dice ", 1)[1])
+    assert 0.0 < val_dice <= 1.0
+    assert lines[-1] == f"Best val Dice: {val_dice:.4f}"
+
+    checkpoint = out / "best.pt"
+    assert checkpoint.is_file()
+    model = UNet(in_channels=MODALITIES, num_classes=1)
+    model.load_state_dict(torch.load(checkpoint, weights_only=True))  # strict: every key matches
+
+
+def test_num_workers_option_reaches_both_loaders(data_root, tmp_path, monkeypatch):
+    import src.train
+
+    seen = []
+    real_loader = src.train.DataLoader
+
+    def recording_loader(*args, **kwargs):
+        seen.append(kwargs.get("num_workers"))
+        return real_loader(*args, **kwargs)
+
+    monkeypatch.setattr(src.train, "DataLoader", recording_loader)
+    run_main(data_root, tmp_path / "checkpoints")
+    assert seen == [0, 0]
