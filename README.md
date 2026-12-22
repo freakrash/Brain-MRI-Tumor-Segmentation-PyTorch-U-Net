@@ -42,6 +42,8 @@ python -m src.train --data-root /path/to/Task01_BrainTumour --epochs 50
 
 Data loading uses 4 worker processes by default; `--num-workers 0` loads in the main process, which is slower but easier to debug. Memory pinning is used only on a CUDA GPU. The checkpoint with the highest validation Dice is saved as `checkpoints/best.pt` (change the folder with `--out`).
 
+**Limit: the loss assumes every training slice has tumour.** The soft Dice in the loss (`dice_coefficient`, `eps=1e-6`) is computed per slice. On a slice with no tumour pixel it is near 1 only if the predicted probabilities over the whole slice add up to much less than 1e-6. A correct, confident background prediction does not: probability 0.001 on every pixel of a 240x240 slice adds up to 57.6 and gives a Dice of about 2e-8, so that slice adds a Dice loss term of almost 1 for a correct answer. This cannot happen with the default `min_tumor_pixels=10`, because every slice the dataset keeps has at least 10 tumour pixels. Do not train with `min_tumor_pixels=0` without changing the loss first (for example a larger smoothing term, or leaving tumour-free slices out of the Dice part); either change alters training, so results from before and after would not be comparable. The BCE part of the loss and the validation metric `hard_dice` are not affected.
+
 ## Evaluate per case
 
 This needs a checkpoint from a completed training run. It prints one 3D Dice per validation case and their mean, SD and median.
