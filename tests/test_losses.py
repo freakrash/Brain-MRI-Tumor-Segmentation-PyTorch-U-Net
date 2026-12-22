@@ -78,6 +78,45 @@ def test_hard_dice_pools_the_pixels_of_a_batch():
     assert hard_dice(logits[1:], target[1:]) == pytest.approx(0.0, abs=TOL)
 
 
+EMPTY = torch.zeros(1, 1, 4, 4)
+# sigmoid(-1000) is exactly 0 in float32, so no probability mass is predicted.
+NOTHING_PREDICTED = torch.full((1, 1, 4, 4), -1000.0)
+
+
+def test_both_dice_functions_score_empty_against_empty_as_one():
+    # No predicted and no reference foreground: 0/0, scored 1 by convention.
+    assert hard_dice(NOTHING_PREDICTED, EMPTY) == 1.0
+    assert dice_coefficient(NOTHING_PREDICTED, EMPTY).item() == 1.0
+    # The hard Dice only sees the thresholded mask, so weak background logits
+    # (probability 0.475 everywhere) are also "nothing predicted".
+    assert hard_dice(torch.full((1, 1, 4, 4), -0.1), EMPTY) == 1.0
+
+
+def test_both_dice_functions_score_a_false_positive_on_an_empty_target_as_zero():
+    one_pixel = mask(slice(0, 1), slice(0, 1))
+    assert hard_dice(confident_logits(one_pixel), EMPTY) == 0.0
+    assert hard_dice(confident_logits(1 - EMPTY), EMPTY) == 0.0
+    # Soft Dice: 16 pixels at probability 1 -> eps / (16 + eps) = 6.25e-8.
+    got = dice_coefficient(confident_logits(1 - EMPTY), EMPTY).item()
+    assert got == pytest.approx(1e-6 / (16 + 1e-6), abs=1e-9)
+
+
+def test_soft_dice_on_an_empty_target_falls_as_probability_mass_grows():
+    # Zero logits: 16 pixels at probability 0.5 -> eps / (8 + eps) = 1.25e-7.
+    # Only a prediction with no probability mass scores 1 (first test above).
+    got = dice_coefficient(torch.zeros(1, 1, 4, 4), EMPTY).item()
+    assert got == pytest.approx(1e-6 / (8 + 1e-6), abs=1e-9)
+
+
+def test_hard_dice_empty_convention_applies_to_the_pooled_batch_only():
+    # One empty-against-empty sample pooled with a half-overlap sample adds
+    # nothing to numerator or denominator: the batch scores 0.5, not a mean
+    # of 1 and 0.5.
+    logits = torch.cat([NOTHING_PREDICTED, confident_logits(PRED_HALF)])
+    target = torch.cat([EMPTY, TARGET])
+    assert hard_dice(logits, target) == pytest.approx(0.5, abs=TOL)
+
+
 def test_soft_dice_is_averaged_per_sample():
     # The metric is the mean of per-sample Dice, not Dice over pooled pixels.
     # The two samples have different mask sizes so the definitions disagree.
